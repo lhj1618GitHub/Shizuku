@@ -1,8 +1,14 @@
 pluginManagement {
     repositories {
-        google()
+        maven { url 'https://maven.aliyun.com/repository/gradle-plugin' }
+        maven { url 'https://mirrors.tencent.com/nexus/repository/gradle-plugins' }
+        maven { url 'https://maven.aliyun.com/repository/google' }
+        maven { url 'https://mirrors.tencent.com/nexus/repository/maven-public' }
+        maven { url 'https://maven.aliyun.com/repository/public' }
         mavenLocal()
+        google()
         mavenCentral()
+        gradlePluginPortal()
     }
     plugins {
         id("com.android.application") version "8.10.0"
@@ -16,15 +22,18 @@ pluginManagement {
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
-        google()
-        mavenLocal()
-        mavenCentral()
+        maven { url 'https://maven.aliyun.com/repository/google' }
+        maven { url 'https://mirrors.tencent.com/nexus/repository/maven-public' }
+        maven { url 'https://maven.aliyun.com/repository/public' }
         maven {
             url("https://jitpack.io")
             content {
                 includeGroup("com.github.topjohnwu.libsu")
             }
         }
+        mavenLocal()
+        google()
+        mavenCentral()
     }
     versionCatalogs {
         libs {

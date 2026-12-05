@@ -1,50 +1,103 @@
-# Shizuku（Android 17 兼容版）
+# Shizuku
 
-基于 [RikkaApps/Shizuku](https://github.com/RikkaApps/Shizuku) **v13.6.0** 源码修改，解决 Android 17（API 37）上的授权问题。
+## Background
 
-- 版本名：`13.6.1-android17`
-- versionCode：`130701`
-- compileSdk / build-tools：37 / 37.0.0，targetSdk：36，minSdk：24，NDK：r29（29.0.14206865）
+When developing apps that requires root, the most common method is to run some commands in the su shell. For example, there is an app that uses the `pm enable/disable` command to enable/disable components.
 
-## 改了什么
+This method has very big disadvantages:
 
-Android 17 为虚拟设备支持调整了 `IPackageManager` / `IPermissionManager` 的接口签名，Shizuku 内置的按旧 AIDL 预编译的隐藏 API 桩（`rikka.hidden`）调用对不上系统服务，表现为「授权应用管理」列表为空、新授权申请静默失败（上游 issue #2180）。
+1. **Extremely slow** (Multiple process creation)
+2. Needs to process texts (**Super unreliable**)
+3. The possibility is limited to available commands
+4. Even if ADB has sufficient permissions, the app requires root privileges to run
 
-1. 新增 `common/.../util/PackageManagerCompat.java`：改用系统自带的 `ApplicationPackageManager` 客户端类完成包查询与权限授予/撤销（它的签名永远与当前系统一致），并按「隐藏 API → 公共 API → 旧桩 → `pm` 命令」多级回退。
-2. 服务端 `ShizukuService`、`BinderSender`、`ShizukuConfigManager`、`ShizukuUserServiceManager` 的包名/权限调用全部改走该兼容层，覆盖应用列表、授权计数、授权/撤销、客户端绑定校验。
-3. 编译目标升到 compileSdk 37 / build-tools 37 / NDK r29。
+Shizuku uses a completely different way. See detailed description below.
 
-> targetSdk 保持 36。Android 17 从 targetSdk 37 起强制「本地网络保护」，会封锁 mDNS 与局域网 socket，导致无线调试配对检测不到端口，因此这里刻意不升 targetSdk。
+## User guide & Download
 
-## 编译
+<https://shizuku.rikka.app/>
 
-```bash
-git clone <this repo>
-cd Shizuku
+## How does Shizuku work?
 
-# 指定 SDK 路径
-echo "sdk.dir=/path/to/android-sdk" > local.properties
+First, we need to talk about how app use system APIs. For example, if the app wants to get installed apps, we all know we should use `PackageManager#getInstalledPackages()`. This is actually an interprocess communication (IPC) process of the app process and system server process, just the Android framework did the inner works for us.
 
-# 可选：自定义签名；不配置则回落到 debug 签名
-cat > signing.properties <<PROPS
-KEYSTORE_FILE=/absolute/path/to/signing.jks
-KEYSTORE_PASSWORD=your-password
-KEYSTORE_ALIAS=your-alias
-KEYSTORE_ALIAS_PASSWORD=your-password
-PROPS
+Android uses `binder` to do this type of IPC. `Binder` allows the server-side to learn the uid and pid of the client-side, so that the system server can check if the app has the permission to do the operation.
 
-./gradlew :manager:assembleRelease
-```
+Usually, if there is a "manager" (e.g., `PackageManager`) for apps to use, there should be a "service" (e.g., `PackageManagerService`) in the system server process. We can simply think if the app holds the `binder` of the "service", it can communicate with the "service". The app process will receive binders of system services on start.
 
-产物：`manager/build/outputs/apk/release/shizuku-v13.6.1-android17-release.apk`
+Shizuku guides users to run a process, Shizuku server, with root or ADB first. When the app starts, the `binder` to Shizuku server will also be sent to the app.
 
-需要的 SDK 组件：platform-tools、platforms;android-37.0、build-tools;37.0.0、ndk;29.0.14206865；JDK 21。
+The most important feature Shizuku provides is something like be a middle man to receive requests from the app, sent them to the system server, and send back the results. You can see the `transactRemote` method in `rikka.shizuku.server.ShizukuService` class, and `moe.shizuku.api.ShizukuBinderWrapper` class for the detail.
 
-## 说明
+So, we reached our goal, to use system APIs with higher permission. And to the app, it is almost identical to the use of system APIs directly.
 
-- 签名与本仓库产物无关，自行生成的签名与原版不同，覆盖安装前需先卸载官方版本。
-- `api/` 目录为上游 `Shizuku-API` 子模块内容，已内联到本仓库，便于直接编译。
+## Developer guide
+
+### API & sample
+
+https://github.com/RikkaApps/Shizuku-API
+
+### Migrating from pre-v11
+
+> Existing applications still works, of course.
+
+https://github.com/RikkaApps/Shizuku-API#migration-guide-for-existing-applications-use-shizuku-pre-v11
+
+### Attention
+
+1. ADB permissions are limited
+
+   ADB has limited permissions and different on various system versions. You can see permissions granted to ADB [here](https://github.com/aosp-mirror/platform_frameworks_base/blob/master/packages/Shell/AndroidManifest.xml).
+
+   Before calling the API, you can use `ShizukuService#getUid` to check if Shizuku is running user ADB, or use `ShizukuService#checkPermission` to check if the server has sufficient permissions.
+
+2. Hidden API limitation from Android 9
+
+   As of Android 9, the usage of the hidden APIs is limited for normal apps. Please use other methods (such as <https://github.com/LSPosed/AndroidHiddenApiBypass>).
+
+3. Android 8.0 & ADB
+
+   At present, the way Shizuku service gets the app process is to combine `IActivityManager#registerProcessObserver` and `IActivityManager#registerUidObserver` (26+) to ensure that the app process will be sent when the app starts. However, on API 26, ADB lacks permissions to use `registerUidObserver`, so if you need to use Shizuku in a process that might not be started by an Activity, it is recommended to trigger the send binder by starting a transparent activity.
+
+4. Direct use of `transactRemote` requires attention
+
+   * The API may be different under different Android versions, please be sure to check it carefully. Also, the `android.app.IActivityManager` has the aidl form in API 26 and later, and `android.app.IActivityManager$Stub` exists only on API 26.
+
+   * `SystemServiceHelper.getTransactionCode` may not get the correct transaction code, such as `android.content.pm.IPackageManager$Stub.TRANSACTION_getInstalledPackages` does not exist on API 25 and there is `android.content.pm.IPackageManager$Stub.TRANSACTION_getInstalledPackages_47` (this situation has been dealt with, but it is not excluded that there may be other circumstances). This problem is not encountered with the `ShizukuBinderWrapper` method.
+
+## Developing Shizuku itself
+
+### Build
+
+- Clone with `git clone --recurse-submodules`
+- Run gradle task `:manager:assembleDebug` or `:manager:assembleRelease`
+
+The `:manager:assembleDebug` task generates a debuggable server. You can attach a debugger to `shizuku_server` to debug the server. Be aware that, in Android Studio, "Run/Debug configurations" - "Always install with package manager" should be checked, so that the server will use the latest code.
 
 ## License
 
-沿用上游 Apache License 2.0，见 `LICENSE`。
+The code for this project is available under the Apache-2.0 license.
+
+### Exceptions
+
+* You are **FORBIDDEN** to use image files listed below in any way (unless for displaying Shizuku itself).
+
+  ```
+  manager/src/main/res/mipmap-hdpi/ic_launcher.png
+  manager/src/main/res/mipmap-hdpi/ic_launcher_background.png
+  manager/src/main/res/mipmap-hdpi/ic_launcher_foreground.png
+  manager/src/main/res/mipmap-xhdpi/ic_launcher.png
+  manager/src/main/res/mipmap-xhdpi/ic_launcher_background.png
+  manager/src/main/res/mipmap-xhdpi/ic_launcher_foreground.png
+  manager/src/main/res/mipmap-xxhdpi/ic_launcher.png
+  manager/src/main/res/mipmap-xxhdpi/ic_launcher_background.png
+  manager/src/main/res/mipmap-xxhdpi/ic_launcher_foreground.png
+  manager/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+  manager/src/main/res/mipmap-xxxhdpi/ic_launcher_background.png
+  manager/src/main/res/mipmap-xxxhdpi/ic_launcher_foreground.png
+  ```
+
+* For the project as a whole, it is not free.
+You are **FORBIDDEN** to distribute the apk compiled by **you**
+(including modified, e.g., rename app name "Shizuku" to something else)
+to any store (IBNLT Google Play Store, F-Droid, Amazon Appstore etc.).

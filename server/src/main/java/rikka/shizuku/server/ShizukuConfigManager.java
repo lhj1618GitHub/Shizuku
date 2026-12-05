@@ -24,9 +24,10 @@ import java.util.List;
 import java.util.Set;
 
 import kotlin.collections.ArraysKt;
-import rikka.hidden.compat.UserManagerApis;
+import moe.shizuku.common.util.DiscoveryCompat;
+import rikka.hidden.compat.PackageManagerApis;
+import rikka.hidden.compat.PermissionManagerApis;
 import rikka.shizuku.server.ktx.HandlerKt;
-import moe.shizuku.common.util.PackageManagerCompat;
 
 public class ShizukuConfigManager extends ConfigManager {
 
@@ -114,7 +115,7 @@ public class ShizukuConfigManager extends ConfigManager {
                 entry.packages = new ArrayList<>();
             }
 
-            List<String> packages = PackageManagerCompat.getPackagesForUid(entry.uid);
+            List<String> packages = PackageManagerApis.getPackagesForUidNoThrow(entry.uid);
             if (packages.isEmpty()) {
                 LOGGER.i("remove config for uid %d since it has gone", entry.uid);
                 config.packages.remove(entry);
@@ -147,8 +148,8 @@ public class ShizukuConfigManager extends ConfigManager {
             }
         }
 
-        for (int userId : UserManagerApis.getUserIdsNoThrow()) {
-            for (PackageInfo pi : PackageManagerCompat.getInstalledPackages(PackageManager.GET_PERMISSIONS, userId)) {
+        for (int userId : DiscoveryCompat.getUserIdsNoThrow()) {
+            for (PackageInfo pi : DiscoveryCompat.getInstalledPackagesNoThrow(PackageManager.GET_PERMISSIONS, userId)) {
                 if (pi == null
                         || pi.applicationInfo == null
                         || pi.requestedPermissions == null
@@ -159,7 +160,7 @@ public class ShizukuConfigManager extends ConfigManager {
                 int uid = pi.applicationInfo.uid;
                 boolean allowed;
                 try {
-                    allowed = PackageManagerCompat.checkPermission(PERMISSION, uid) == PackageManager.PERMISSION_GRANTED;
+                    allowed = PermissionManagerApis.checkPermission(PERMISSION, uid) == PackageManager.PERMISSION_GRANTED;
                 } catch (Throwable e) {
                     LOGGER.w("checkPermission");
                     continue;

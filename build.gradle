@@ -9,9 +9,9 @@ idea.module {
 subprojects {
     plugins.withId("com.android.base") {
         android {
-            compileSdk = 37
-            buildToolsVersion = "37.0.0"
-            ndkVersion = "29.0.14206865"
+            compileSdk = 36
+            buildToolsVersion = "36.0.0"
+            ndkVersion = "29.0.13113456"
             defaultConfig {
                 minSdk = 24
                 targetSdk = 36
@@ -27,9 +27,8 @@ subprojects {
 apply from: 'api/manifest.gradle'
 def gitCommitId = 'git rev-parse --short HEAD'.execute([], project.rootDir).text.trim()
 def gitCommitCount = Integer.parseInt('git rev-list --count HEAD'.execute([], project.rootDir).text.trim())
-def baseVersionName = "${api_version_major}.6.0"
+def baseVersionName = "${api_version_major}.6.1"
 ext {
-    // 13.6.0 with the Android 17 (API 37) compatibility fixes
-    versionCode = 130701
-    versionName = "13.6.1-android17"
+    versionCode = gitCommitCount
+    versionName = "${baseVersionName}.r${gitCommitCount}.${gitCommitId}"
 }
